@@ -1,0 +1,13 @@
+[Unit]
+Description=Proxmark3 Menue
+After=multi-user.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/iip
+ExecStart=/home/iip/start_menu.sh
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
