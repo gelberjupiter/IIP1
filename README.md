@@ -31,6 +31,15 @@ Gehäuse schwarz, Inlays weiss (Farbwechsel). [`Terminal_Druckplatte_BambuStudio
 |---|---|---|
 | ![](docs/renders/rfid-reader-pi/RFID_Unterteil.png) | ![](docs/renders/rfid-reader-pi/RFID_Unterteil_Inlay_Farbe.png) | ![](docs/renders/rfid-reader-pi/RFID_Deckel.png) |
 
+### Encoder-Knöpfe
+Drehknöpfe für die EC11-/KY-040-Encoder von NFC-Reader und RFID-Reader (Ø 16 mm), in [`encoder-knobs/`](encoder-knobs/):
+
+| Datei | Beschreibung |
+|---|---|
+| `EC11_Knob_Plum_13mm.stl` | Knopf, 13 mm hoch |
+| `Knob_16mm.stl` | Knopf, 16 mm hoch |
+| `EncoderKnob.3mf` | Knopf als 3MF |
+
 ## Schnellstart
 
 ESP32-Geräte (PlatformIO):
@@ -50,6 +59,7 @@ Raspberry Pi: siehe [`rfid-reader-pi/README.md`](rfid-reader-pi/README.md).
 terminal/         Firmware (PlatformIO), case/ (STL + 3MF), docs/ (Steckplan)
 nfc-reader/       Firmware (PlatformIO), case/ (STL)
 rfid-reader-pi/   pm3_menu.py, Startskript, systemd-Dienst, case/ (STL)
+encoder-knobs/    Drehknöpfe für die Encoder (STL + 3MF)
 docs/             Renders der Gehäuse, Badge-Cloner-Bauplan
 archiv/           ältere Toolkit-Firmware (v1, OLED + I2C)
 ```
