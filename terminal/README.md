@@ -19,7 +19,7 @@ Den Steckplan gibt es auch als PDF: [`docs/Steckplan-Terminal.pdf`](docs/Steckpl
 
 | Bauteil | Anschluss am ESP32 |
 |---|---|
-| **PN532** (UART/HSU, beide DIP-Schalter **OFF**) | VCC → 3V3, GND → GND, TXD → GPIO25, RXD → GPIO33 |
+| **PN532** (I²C, Pins beschriftet als TXD/RXD) | VCC → 3V3, GND → GND, TXD (= SDA) → GPIO25, RXD (= SCL) → GPIO33 |
 | **RDM6300** (125 kHz) | 5V → 5V, GND → GND, TX → **Spannungsteiler** (1 kΩ in Reihe, 2 kΩ nach GND) → GPIO16 |
 | **Relais-Modul** (active-low) | DC+ → 5V, DC− → GND, IN → GPIO26 |
 | **Buzzer-Modul** (aktiv, active-low) | I/O → GPIO27, VCC → 3V3, GND → GND |
@@ -27,7 +27,9 @@ Den Steckplan gibt es auch als PDF: [`docs/Steckplan-Terminal.pdf`](docs/Steckpl
 
 Strom über USB-C am ESP32. Die Relaiskontakte (COM/NO/NC) sind potentialfrei und schalten nur einen Dummy. **Keine Netzspannung anschliessen.**
 
-Die Firmware probiert beim Start beide Reihenfolgen von TX/RX (25/33 und 33/25), vertauschte Kabel sind also kein Problem.
+Das PN532-Modul läuft im **I²C-Modus** (Adresse `0x24`), auch wenn die Pins mit TXD/RXD beschriftet sind: TXD ist SDA, RXD ist SCL. Die Kabel bleiben dafür auf GPIO25/33. Beim Start zeigt der Monitor alle gefundenen I²C-Geräte, z. B. `I2C-Geraete: 0x24` und `PN532 FW 1.6`.
+
+Ausserdem prüft die Firmware beim Start, ob an GPIO16 ein Signal vom RDM6300 ankommt. Fehlt es, erscheint `WARNUNG: GPIO16 ohne Signal`.
 
 > Bei ESP32-Boards mit PSRAM (WROVER) ist GPIO16 belegt. Dann `RDM_RX` auf 13 ändern und das Kabel umstecken.
 
@@ -68,5 +70,6 @@ pio device monitor -b 115200
 
 ## Wichtig
 
-- `nfc.begin()` wird absichtlich **nicht** aufgerufen. Es würde Serial1 auf GPIO9/10 legen, die beim ESP32 zum Flash gehören. Stattdessen startet die Firmware `Serial1` selbst auf den richtigen Pins und weckt den PN532 mit `wakeup()`.
+- Der PN532 läuft über die Adafruit-PN532-Library (I²C). `Wire.begin(25, 33)` legt den Bus auf die richtigen Pins. Antwortet auf `0x24` niemand, wird der PN532 übersprungen, damit die Library nicht ~20 s in Timeouts hängt.
+- Die zwei Meldungen `__pinMode(): Invalid pin selected` beim Start sind harmlos. Die Library versucht, die nicht benutzten IRQ- und Reset-Pins zu setzen.
 - Das Terminal prüft nur die UID/ID. Diese Schwachstelle ist gewollt und soll zeigen, warum echte Zutrittssysteme mehr brauchen.
