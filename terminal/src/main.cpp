@@ -8,7 +8,8 @@
  * ============================================================
  *
  * NUR LESEN. Vergleicht jede gelesene Karte mit einer Allowlist:
- *   - NFC  (13,56 MHz, PN532):   UID       gegen nfcList
+ *   - NFC  (13,56 MHz, PN532):   nur MIFARE (4-Byte-UID) gegen nfcList
+ *                                NTAG/Ultralight (7-Byte-UID) wird abgewiesen
  *   - RFID (125 kHz, RDM6300):   EM410x-ID gegen lfList
  *
  * Die Allowlists werden ueber ein eigenes WLAN gepflegt: Das Terminal
@@ -291,7 +292,7 @@ void handleRoot() {
     "</style></head><body>"
     "<h1>HSLU IIP &ndash; Terminal</h1>"
     "<p class=sub>Erlaubte Karten verwalten. Treffer &rarr; Tuer auf, LED gruen.</p>";
-  html += section("NFC &middot; 13,56 MHz", "UID als Hex (z.B. 8 oder 14 Zeichen)", "nfc", nfcList, lastNfc);
+  html += section("NFC &middot; 13,56 MHz", "nur MIFARE &middot; 4-Byte-UID (8 Hex-Zeichen)", "nfc", nfcList, lastNfc);
   html += section("RFID &middot; 125 kHz", "EM410x-ID als Hex (10 Zeichen)", "lf", lfList, lastLf);
   html += "<p class=foot>Nur eigene Karten verwenden.</p></body></html>";
   server.send(200, "text/html", html);
@@ -382,14 +383,19 @@ void loop() {
   dnsServer.processNextRequest();
   server.handleClient();
 
-  // --- NFC (13,56 MHz) ---
+  // --- NFC (13,56 MHz) --- nur MIFARE (4-Byte-UID), KEIN NTAG/Ultralight
   if (pn532Ok) {
     uint8_t uid[10], len=0;
     if (nfc.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, 100)) {
       char hex[21]; uidToHex(uid, len, hex);
-      strncpy(lastNfc, hex, sizeof(lastNfc)); lastNfc[sizeof(lastNfc)-1]=0;
       Serial.printf("NFC: %s", hex);
-      if (nfcAllowed(hex)) grant("NFC", hex); else deny("NFC", hex);
+      if (len != 4) {             // 7-Byte-UID = NTAG/Ultralight -> nicht unterstuetzt
+        Serial.print(F(" (kein MIFARE, abgewiesen)"));
+        deny("NFC", hex);
+      } else {
+        strncpy(lastNfc, hex, sizeof(lastNfc)); lastNfc[sizeof(lastNfc)-1]=0;
+        if (nfcAllowed(hex)) grant("NFC", hex); else deny("NFC", hex);
+      }
       delay(300);                 // nicht sofort erneut dieselbe Karte
     }
   }

@@ -4,7 +4,7 @@
 
 Das Terminal ist ein einfacher Nachbau eines Türlesers. Es **liest nur** und schreibt nie etwas auf eine Karte.
 
-1. Der **PN532** liest NFC-Karten (13,56 MHz) und holt die UID.
+1. Der **PN532** liest NFC-Karten (13,56 MHz) und holt die UID. Es werden **nur MIFARE-Karten** akzeptiert (4-Byte-UID); NTAG/Ultralight (7-Byte-UID) werden abgewiesen.
 2. Der **RDM6300** liest 125-kHz-Karten (EM410x) und holt die 10-stellige ID.
 3. Die UID bzw. ID wird mit den Allowlists verglichen, die über das **WLAN-Portal** gepflegt werden (siehe unten; gespeichert im Flash/NVS).
 4. **Erlaubt:** LED grün, Relais zieht 3 s an („Tür auf“), OK-Ton.
@@ -39,7 +39,7 @@ Das Terminal spannt ein eigenes WLAN auf. Darüber werden die erlaubten Karten v
 
 1. Mit dem WLAN **`IIP-Terminal`** verbinden, Passwort **`12345678`**.
 2. Das **Captive-Portal** öffnet sich automatisch (sonst http://192.168.4.1 aufrufen). Es ist die einzige Seite – man kann dort nur die Allowlists pflegen.
-3. UID/ID als Hex eintippen und **hinzufügen** – getrennt für **NFC (13,56 MHz)** und **RFID (125 kHz)**. Einträge lassen sich mit **x** löschen.
+3. UID/ID als Hex eintippen und **hinzufügen** – getrennt für **NFC (13,56 MHz, nur MIFARE / 4-Byte-UID)** und **RFID (125 kHz)**. Einträge lassen sich mit **x** löschen.
 4. Komfort: Hält man eine Karte ans Terminal, erscheint sie unter „Zuletzt gelesen" und kann mit **übernehmen** direkt in die Liste übernommen werden.
 
 Treffer → LED grün, Relais zieht an. Die Listen bleiben im Flash erhalten (auch nach Stromausfall).
