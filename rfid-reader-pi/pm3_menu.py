@@ -519,7 +519,7 @@ def action_info():
     lines.append(f"Gespeichert: {len(load_cards())} Karten")
     lines.append("IP: " + (ips[0] if ips else "-"))
     lines.append("")
-    lines.append("Nur eigene Karten!")
+    lines.append("HSLU IIP")
     show_message("INFO", lines)
 
 CHARSET = (" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
