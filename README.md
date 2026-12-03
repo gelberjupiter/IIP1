@@ -5,7 +5,7 @@ Drei selbst gebaute Geräte rund um RFID und NFC: ein Türleser, ein NFC-Handger
 | Ordner | Gerät | Hardware | Was es macht |
 |---|---|---|---|
 | [`terminal/`](terminal/) | **Referenz-Terminal** | ESP32, PN532, RDM6300, Relais, Buzzer, WS2812 | Nachbau eines Türlesers. Liest NFC- (13,56 MHz) und 125-kHz-Karten und öffnet bei einer erlaubten Karte das Relais („Tür auf“). |
-| [`nfc-reader/`](nfc-reader/) | **NFC-Reader** | ESP32, PN532, ST7735S-Display, Drehencoder, WS2812 | Handgerät mit Menü. Liest NFC-Karten, speichert sie, zeigt den Inhalt an und schreibt Daten oder NDEF-Text. |
+| [`nfc-reader/`](nfc-reader/) | **NFC-Reader** | ESP32, PN532, ST7735S-Display, Drehencoder, WS2812 | Handgerät mit Menü. Liest NFC-Karten, speichert sie, zeigt den Inhalt an, schreibt den Dateninhalt zurück und erlaubt die manuelle UID-Eingabe. |
 | [`rfid-reader-pi/`](rfid-reader-pi/) | **RFID-Reader** | Raspberry Pi 4B, Proxmark3 Easy, ST7735S-Display, Drehencoder, WS2812 | Menü für den Proxmark3. Liest 125-kHz- und 13,56-MHz-Karten, speichert sie und verbindet sich per Encoder mit dem WLAN. |
 
 NFC-Reader und RFID-Reader haben dieselbe Bedienung und denselben Bildschirm-Look: **drehen** = auswählen, **klicken** = bestätigen, **lang drücken** = zurück.

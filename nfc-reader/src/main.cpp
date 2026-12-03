@@ -24,7 +24,7 @@
 #define TFT_RST  17
 #define TFT_BLK  4
 #define TFT_INIT INITR_BLACKTAB
-#define TFT_ROTATION 3          // Querformat, 180 Grad gedreht (vorher 1)
+#define TFT_ROTATION 1          // Querformat, um 180 Grad gedreht (vorher 3)
 
 #define NFC_RX    26
 #define NFC_TX    13
@@ -294,27 +294,8 @@ int writeCard(const CardRec& src, const uint8_t* uid, uint8_t n, uint8_t dstType
   return -3;
 }
 
-int writeNdefText(const char* text, uint8_t dstType) {
-  if (!isNtagLike(dstType)) return -1;
-  uint8_t tl = strlen(text);
-  uint8_t plen = 3 + tl;
-  uint8_t rlen = 4 + plen;
-  uint8_t buf[200]; int k = 0;
-  buf[k++] = 0x03; buf[k++] = rlen;
-  buf[k++] = 0xD1; buf[k++] = 0x01; buf[k++] = plen; buf[k++] = 'T';
-  buf[k++] = 0x02; buf[k++] = 'd'; buf[k++] = 'e';
-  memcpy(&buf[k], text, tl); k += tl;
-  buf[k++] = 0xFE;
-  while (k % 4) buf[k++] = 0x00;
-  int pages = k / 4;
-  if (4 + pages - 1 > lastUserPage(dstType)) return -2;
-  for (int i = 0; i < pages; i++) if (!ntagWrite4(4 + i, &buf[i * 4])) return -3;
-  return pages;
-}
-
 enum Screen { S_MAIN, S_READ_WAIT, S_READ_RESULT, S_LIST, S_CARD, S_DUMP, S_WRITE_WAIT,
-              S_DEL_CONFIRM, S_TEXT_EDIT, S_TEXT_WAIT, S_MANUAL_TYPE, S_MANUAL_EDIT,
-              S_MSG, S_INFO };
+              S_DEL_CONFIRM, S_MANUAL_TYPE, S_MANUAL_EDIT, S_MSG, S_INFO };
 
 Screen scr = S_MAIN;
 bool   dirty = true;
@@ -328,13 +309,7 @@ const CardRec* dumpRec = nullptr;
 Screen dumpBack = S_MAIN;
 int    dumpRow = 0;
 
-char   textBuf[33] = "";
-int    charIdx = 1;
-const char CHARSET[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,-_!?:/@#";
-const int  NCHARS = sizeof(CHARSET) - 1;
-
-#define IDX_DEL (NCHARS)
-#define IDX_OK  (NCHARS + 1)
+char   textBuf[33] = "";   // Eingabepuffer (manuelle UID-Hexeingabe)
 
 // Manuelle ID-Eingabe (wie auf dem Raspberry Pi)
 const char HEXSET[] = "0123456789ABCDEF";
@@ -407,14 +382,13 @@ int moveCursor(int n) {
   return d;
 }
 
-const char* MAIN_ITEMS[] = {"Karte lesen", "ID manuell eingeben", "Gespeicherte Karten",
-                            "Text auf Tag schreiben", "Info"};
+const char* MAIN_ITEMS[] = {"Karte lesen", "ID manuell eingeben", "Gespeicherte Karten", "Info"};
 
 void scrMain(BtnEv b) {
-  moveCursor(5);
+  moveCursor(4);
   if (dirty) {
     header("NFC READER");
-    drawMenu(MAIN_ITEMS, 5, 24, 6);
+    drawMenu(MAIN_ITEMS, 4, 24, 6);
     footer(nfcOk ? "Drehen + Klicken" : "PN532 nicht gefunden!");
     dirty = false;
   }
@@ -423,8 +397,7 @@ void scrMain(BtnEv b) {
       case 0: go(S_READ_WAIT); break;
       case 1: go(S_MANUAL_TYPE); break;
       case 2: go(S_LIST); break;
-      case 3: textBuf[0] = 0; charIdx = 1; go(S_TEXT_EDIT); break;
-      case 4: go(S_INFO); break;
+      case 3: go(S_INFO); break;
     }
   }
 }
@@ -617,58 +590,6 @@ void scrDelConfirm(BtnEv b) {
   if (b == B_CLICK) { deleteSlot(selSlot); showMsg("GELOESCHT", sel.name, "wurde geloescht", true, S_LIST); }
 }
 
-void scrTextEdit(BtnEv b) {
-  int d = encDelta();
-  if (d) { charIdx = (charIdx + d) % (NCHARS + 2); if (charIdx < 0) charIdx += NCHARS + 2; dirty = true; }
-  if (dirty) {
-    header("TEXT EINGEBEN");
-    tft.drawRect(4, 22, 152, 26, C_GREY);
-    tft.setTextColor(C_TEXT); tft.setTextSize(1);
-    int len = strlen(textBuf);
-    tft.setCursor(8, 26); tft.print(len > 24 ? textBuf + (len - 24) : textBuf);
-    tft.setTextColor(C_GREY); tft.setCursor(8, 37); tft.printf("%d/32 Zeichen", len);
-
-    for (int o = -3; o <= 3; o++) {
-      int i = ((charIdx + o) % (NCHARS + 2) + NCHARS + 2) % (NCHARS + 2);
-      int x = 80 + o * 20 - (o == 0 ? 9 : 3);
-      tft.setTextSize(o == 0 ? 3 : 1);
-      tft.setTextColor(o == 0 ? ST77XX_YELLOW : C_GREY);
-      tft.setCursor(o == 0 && i >= NCHARS ? 56 : x, o == 0 ? 60 : 68);
-      if (i == IDX_DEL)      tft.print(o == 0 ? "DEL" : "<");
-      else if (i == IDX_OK)  tft.print(o == 0 ? "OK" : "#");
-      else if (CHARSET[i] == ' ') tft.print(o == 0 ? "_" : "_");
-      else tft.print(CHARSET[i]);
-    }
-    tft.setTextSize(1);
-    footer("Klick=Zeichen  Lang=Abbruch");
-    dirty = false;
-  }
-  if (b == B_LONG) { go(S_MAIN); return; }
-  if (b == B_CLICK) {
-    int len = strlen(textBuf);
-    if (charIdx == IDX_DEL) { if (len) textBuf[len - 1] = 0; }
-    else if (charIdx == IDX_OK) {
-      if (len == 0) { showMsg("LEER", "Bitte zuerst Text", "eingeben", false, S_TEXT_EDIT); return; }
-      go(S_TEXT_WAIT); return;
-    }
-    else if (len < 32) { textBuf[len] = CHARSET[charIdx]; textBuf[len + 1] = 0; }
-    dirty = true;
-  }
-}
-
-void scrTextWait(BtnEv b) {
-  if (dirty) { drawWait("TEXT SCHREIBEN", "NTAG dranhalten...", textBuf); dirty = false; }
-  if (b == B_LONG) { ledIdle(); go(S_TEXT_EDIT); return; }
-  uint8_t uid[7], n = 0;
-  if (!detectCard(uid, &n, 100)) return;
-  uint8_t dstType = (nfc.lastSAK == 0x00 && n == 7) ? ntagDetectType(uid, n) : T_UNKNOWN;
-  int r = writeNdefText(textBuf, dstType);
-  if (r > 0)        showMsg("FERTIG", "Text geschrieben", "Handy kann ihn lesen", true, S_MAIN);
-  else if (r == -1) showMsg("FALSCHER TYP", "Nur NTAG/Ultralight", typeName(dstType), false, S_TEXT_WAIT);
-  else if (r == -2) showMsg("ZU LANG", "Text passt nicht", "auf diesen Tag", false, S_TEXT_EDIT);
-  else              showMsg("FEHLER", "Schreiben fehlgeschl.", "Tag gesperrt?", false, S_TEXT_WAIT);
-}
-
 const char* MANUAL_TYPE_ITEMS[] = {"MIFARE (4 Byte UID)", "NTAG/UL (7 Byte UID)", "Zurueck"};
 
 void scrManualType(BtnEv b) {
@@ -828,8 +749,6 @@ void loop() {
     case S_DUMP:        scrDump(b); break;
     case S_WRITE_WAIT:  scrWriteWait(b); break;
     case S_DEL_CONFIRM: scrDelConfirm(b); break;
-    case S_TEXT_EDIT:   scrTextEdit(b); break;
-    case S_TEXT_WAIT:   scrTextWait(b); break;
     case S_MANUAL_TYPE: scrManualType(b); break;
     case S_MANUAL_EDIT: scrManualEdit(b); break;
     case S_MSG:         scrMsg(b); break;
