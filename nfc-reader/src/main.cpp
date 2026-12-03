@@ -2,7 +2,7 @@
  * IIP – RFID/NFC-Projekt (HSLU)
  * Geraet:   NFC-Reader
  * Hardware: ESP32-WROOM-32E, PN532 (UART), ST7735S, Drehencoder, WS2812
- * Version:  2.0 · 11/2026
+ * Version:  2.1 · 12/2026
  * Doku:     nfc-reader/README.md (Verkabelung, Bedienung)
  * Edukativ und defensiv – nur eigene Karten verwenden.
  */
@@ -313,7 +313,8 @@ int writeNdefText(const char* text, uint8_t dstType) {
 }
 
 enum Screen { S_MAIN, S_READ_WAIT, S_READ_RESULT, S_LIST, S_CARD, S_DUMP, S_WRITE_WAIT,
-              S_DEL_CONFIRM, S_TEXT_EDIT, S_TEXT_WAIT, S_MSG, S_INFO };
+              S_DEL_CONFIRM, S_TEXT_EDIT, S_TEXT_WAIT, S_MANUAL_TYPE, S_MANUAL_EDIT,
+              S_MSG, S_INFO };
 
 Screen scr = S_MAIN;
 bool   dirty = true;
@@ -334,6 +335,27 @@ const int  NCHARS = sizeof(CHARSET) - 1;
 
 #define IDX_DEL (NCHARS)
 #define IDX_OK  (NCHARS + 1)
+
+// Manuelle ID-Eingabe (wie auf dem Raspberry Pi)
+const char HEXSET[] = "0123456789ABCDEF";
+const int  NHEX = 16;
+#define HIDX_DEL (NHEX)
+#define HIDX_OK  (NHEX + 1)
+int     hexIdx = 0;
+uint8_t manualType = T_CLASSIC;   // Zieltyp der manuell eingegebenen Karte
+uint8_t manualUidLen = 4;         // UID-Laenge in Bytes
+
+int hexToBytes(const char* s, uint8_t* out, int maxBytes) {
+  int len = strlen(s);
+  if (len == 0 || len % 2) return -1;
+  int nb = len / 2;
+  if (nb > maxBytes) return -1;
+  for (int i = 0; i < nb; i++) {
+    char buf[3] = {s[i * 2], s[i * 2 + 1], 0};
+    out[i] = (uint8_t)strtol(buf, nullptr, 16);
+  }
+  return nb;
+}
 
 int listSlots[MAX_SLOTS]; int listCount = 0;
 
@@ -385,22 +407,24 @@ int moveCursor(int n) {
   return d;
 }
 
-const char* MAIN_ITEMS[] = {"Karte lesen", "Gespeicherte Karten", "Text auf Tag schreiben", "Info"};
+const char* MAIN_ITEMS[] = {"Karte lesen", "ID manuell eingeben", "Gespeicherte Karten",
+                            "Text auf Tag schreiben", "Info"};
 
 void scrMain(BtnEv b) {
-  moveCursor(4);
+  moveCursor(5);
   if (dirty) {
     header("NFC READER");
-    drawMenu(MAIN_ITEMS, 4, 24, 6);
+    drawMenu(MAIN_ITEMS, 5, 24, 6);
     footer(nfcOk ? "Drehen + Klicken" : "PN532 nicht gefunden!");
     dirty = false;
   }
   if (b == B_CLICK) {
     switch (cursor) {
       case 0: go(S_READ_WAIT); break;
-      case 1: go(S_LIST); break;
-      case 2: textBuf[0] = 0; charIdx = 1; go(S_TEXT_EDIT); break;
-      case 3: go(S_INFO); break;
+      case 1: go(S_MANUAL_TYPE); break;
+      case 2: go(S_LIST); break;
+      case 3: textBuf[0] = 0; charIdx = 1; go(S_TEXT_EDIT); break;
+      case 4: go(S_INFO); break;
     }
   }
 }
@@ -645,6 +669,80 @@ void scrTextWait(BtnEv b) {
   else              showMsg("FEHLER", "Schreiben fehlgeschl.", "Tag gesperrt?", false, S_TEXT_WAIT);
 }
 
+const char* MANUAL_TYPE_ITEMS[] = {"MIFARE (4 Byte UID)", "NTAG/UL (7 Byte UID)", "Zurueck"};
+
+void scrManualType(BtnEv b) {
+  moveCursor(3);
+  if (dirty) {
+    header("ID MANUELL EINGEBEN");
+    tft.setTextColor(C_GREY); tft.setTextSize(1);
+    tft.setCursor(8, 22); tft.print("Kartentyp waehlen:");
+    drawMenu(MANUAL_TYPE_ITEMS, 3, 40, 3);
+    footer("Lang druecken = zurueck");
+    dirty = false;
+  }
+  if (b == B_LONG) { go(S_MAIN); return; }
+  if (b != B_CLICK) return;
+  if (cursor == 2) { go(S_MAIN); return; }
+  manualType   = (cursor == 0) ? T_CLASSIC : T_UL;
+  manualUidLen = (cursor == 0) ? 4 : 7;
+  textBuf[0] = 0; hexIdx = 0;
+  go(S_MANUAL_EDIT);
+}
+
+void scrManualEdit(BtnEv b) {
+  int maxlen = manualUidLen * 2;   // Hex-Zeichen
+  int d = encDelta();
+  if (d) { hexIdx = (hexIdx + d) % (NHEX + 2); if (hexIdx < 0) hexIdx += NHEX + 2; dirty = true; }
+  if (dirty) {
+    header("UID EINGEBEN");
+    tft.drawRect(4, 22, 152, 26, C_GREY);
+    tft.setTextColor(ST77XX_YELLOW); tft.setTextSize(1);
+    int len = strlen(textBuf);
+    tft.setCursor(8, 26); tft.print(len ? textBuf : "-");
+    tft.setTextColor(C_GREY); tft.setCursor(8, 37);
+    tft.printf("%d/%d Hex (%d Byte)", len, maxlen, manualUidLen);
+
+    for (int o = -3; o <= 3; o++) {
+      int i = ((hexIdx + o) % (NHEX + 2) + NHEX + 2) % (NHEX + 2);
+      int x = 80 + o * 20 - (o == 0 ? 9 : 3);
+      tft.setTextSize(o == 0 ? 3 : 1);
+      tft.setTextColor(o == 0 ? ST77XX_YELLOW : C_GREY);
+      tft.setCursor(o == 0 && i >= NHEX ? 56 : x, o == 0 ? 60 : 68);
+      if (i == HIDX_DEL)     tft.print(o == 0 ? "DEL" : "<");
+      else if (i == HIDX_OK) tft.print(o == 0 ? "OK" : "#");
+      else { char c = HEXSET[i]; tft.print(c); }
+    }
+    tft.setTextSize(1);
+    footer("Klick=Zeichen  Lang=Abbruch");
+    dirty = false;
+  }
+  if (b == B_LONG) { go(S_MANUAL_TYPE); return; }
+  if (b == B_CLICK) {
+    int len = strlen(textBuf);
+    if (hexIdx == HIDX_DEL) { if (len) textBuf[len - 1] = 0; }
+    else if (hexIdx == HIDX_OK) {
+      if (len != maxlen) {
+        char l1[28]; snprintf(l1, sizeof(l1), "%d Hex-Zeichen noetig", maxlen);
+        showMsg("UNGUELTIG", l1, "weiter eingeben", false, S_MANUAL_EDIT);
+        return;
+      }
+      memset(&cur, 0, sizeof(cur));
+      hexToBytes(textBuf, cur.uid, 7);
+      cur.uidLen = manualUidLen;
+      cur.type   = manualType;
+      cur.sak    = (manualType == T_CLASSIC) ? 0x08 : 0x00;
+      cur.len    = 0;
+      cur.okMask = 0;
+      ledOk();
+      go(S_READ_RESULT);
+      return;
+    }
+    else if (len < maxlen) { textBuf[len] = HEXSET[hexIdx]; textBuf[len + 1] = 0; }
+    dirty = true;
+  }
+}
+
 void scrMsg(BtnEv b) {
   if (dirty) {
     header(msgTitle, msgOk ? C_OK : C_ERR);
@@ -666,9 +764,8 @@ void scrInfo(BtnEv b) {
     else       tft.print("PN532: nicht gefunden");
     tft.setCursor(8, 40); tft.printf("Gespeichert: %d/%d", countSlots(), MAX_SLOTS);
     tft.setCursor(8, 54); tft.printf("Flash frei: %u KB", (unsigned)((LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024));
-    tft.setTextColor(C_GREY);
-    tft.setCursor(8, 76); tft.print("HSLU IIP - nur eigene");
-    tft.setCursor(8, 88); tft.print("Karten verwenden.");
+    tft.setTextColor(C_TEXT);
+    tft.setCursor(8, 80); tft.print("HSLU IIP");
     footer("Klick = zurueck");
     dirty = false;
   }
@@ -733,6 +830,8 @@ void loop() {
     case S_DEL_CONFIRM: scrDelConfirm(b); break;
     case S_TEXT_EDIT:   scrTextEdit(b); break;
     case S_TEXT_WAIT:   scrTextWait(b); break;
+    case S_MANUAL_TYPE: scrManualType(b); break;
+    case S_MANUAL_EDIT: scrManualEdit(b); break;
     case S_MSG:         scrMsg(b); break;
     case S_INFO:        scrInfo(b); break;
   }

@@ -7,6 +7,7 @@ Handgerät mit Farbdisplay und Drehencoder. Es liest NFC-Karten (13,56 MHz), spe
 ## Funktionen
 
 - **Karte lesen:** UID, Kartentyp und Inhalt (MIFARE Classic 1K mit Standard-Schlüsseln, MIFARE Ultralight, NTAG213/215/216)
+- **ID manuell eingeben:** UID per Encoder als Hex eintippen (4 Byte MIFARE oder 7 Byte NTAG/UL) und als Karte speichern – gleiche Bedienung wie auf dem RFID-Reader
 - **Speichern:** bis zu 30 Karten im Flash (LittleFS)
 - **Gespeicherte Karten:** ansehen (Hex), löschen, Inhalt auf eine Karte gleichen Typs zurückschreiben
 - **Text schreiben:** NDEF-Text auf NTAG/Ultralight, Eingabe per Encoder
