@@ -6,7 +6,7 @@ Das Terminal ist ein einfacher Nachbau eines Türlesers. Es **liest nur** und sc
 
 1. Der **PN532** liest NFC-Karten (13,56 MHz) und holt die UID.
 2. Der **RDM6300** liest 125-kHz-Karten (EM410x) und holt die 10-stellige ID.
-3. Die UID bzw. ID wird mit den Listen `ALLOWED_NFC_UIDS[]` und `ALLOWED_LF_IDS[]` in `src/main.cpp` verglichen.
+3. Die UID bzw. ID wird mit den Allowlists verglichen, die über das **WLAN-Portal** gepflegt werden (siehe unten; gespeichert im Flash/NVS).
 4. **Erlaubt:** LED grün, Relais zieht 3 s an („Tür auf“), OK-Ton.
    **Nicht erlaubt:** LED rot, Fehlerton.
 5. Im Ruhezustand leuchtet die LED dezent blau.
@@ -33,19 +33,20 @@ Ausserdem prüft die Firmware beim Start, ob an GPIO16 ein Signal vom RDM6300 an
 
 > Bei ESP32-Boards mit PSRAM (WROVER) ist GPIO16 belegt. Dann `RDM_RX` auf 13 ändern und das Kabel umstecken.
 
-## Eigene Karte eintragen
+## Karten über das WLAN-Portal eintragen
 
-1. Firmware flashen und den Monitor öffnen.
-2. Karte an das Terminal halten und die UID/ID im Monitor ablesen.
-3. In `src/main.cpp` eintragen (Grossbuchstaben, ohne Leerzeichen):
+Das Terminal spannt ein eigenes WLAN auf. Darüber werden die erlaubten Karten verwaltet – ohne Neu-Flashen.
 
-   ```cpp
-   const char* ALLOWED_NFC_UIDS[] = { "04A1B2C3" };
-   const char* ALLOWED_LF_IDS[]   = { "0A00B1C2D3" };
-   ```
-4. Neu flashen.
+1. Mit dem WLAN **`IIP-Terminal`** verbinden, Passwort **`12345678`**.
+2. Das **Captive-Portal** öffnet sich automatisch (sonst http://192.168.4.1 aufrufen). Es ist die einzige Seite – man kann dort nur die Allowlists pflegen.
+3. UID/ID als Hex eintippen und **hinzufügen** – getrennt für **NFC (13,56 MHz)** und **RFID (125 kHz)**. Einträge lassen sich mit **x** löschen.
+4. Komfort: Hält man eine Karte ans Terminal, erscheint sie unter „Zuletzt gelesen" und kann mit **übernehmen** direkt in die Liste übernommen werden.
 
-> Echte UIDs nicht ins öffentliche Repo committen.
+Treffer → LED grün, Relais zieht an. Die Listen bleiben im Flash erhalten (auch nach Stromausfall).
+
+SSID und Passwort stehen als `AP_SSID` / `AP_PSK` in `src/main.cpp`.
+
+> Nur eigene Karten verwenden. Das offene `12345678` ist absichtlich ein schwaches Demo-Passwort – für den edukativen Aufbau, nicht für echten Zutritt.
 
 ## Flashen
 
@@ -58,6 +59,8 @@ pio device monitor -b 115200
 
 | Konstante | Bedeutung |
 |---|---|
+| `AP_SSID` | Name des WLAN-Access-Points (Standard `IIP-Terminal`) |
+| `AP_PSK` | WLAN-Passwort, mind. 8 Zeichen (Standard `12345678`) |
 | `RELAY_ACTIVE_LOW` | `true`, wenn das Relais bei LOW anzieht |
 | `DOOR_OPEN_MS` | wie lange die „Tür“ offen bleibt (ms) |
 | `ACTIVE_BUZZER` | `true` = aktiver Buzzer, `false` = passiver Piezo |

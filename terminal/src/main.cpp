@@ -2,14 +2,19 @@
  * IIP – RFID/NFC-Projekt (HSLU)
  * Geraet:   Referenz-Terminal (Tuerleser-Nachbau)
  * Hardware: ESP32, PN532 (I2C), RDM6300, Relais, Buzzer, WS2812
- * Version:  2.1 · 12/2026
- * Doku:     terminal/README.md (Verkabelung, Karten eintragen)
+ * Version:  3.0 · 12/2026
+ * Doku:     terminal/README.md (Verkabelung, WLAN-Portal)
  * Edukativ und defensiv – nur eigene Karten verwenden.
  * ============================================================
  *
  * NUR LESEN. Vergleicht jede gelesene Karte mit einer Allowlist:
- *   - NFC  (13,56 MHz, PN532):   UID       gegen ALLOWED_NFC_UIDS
- *   - RFID (125 kHz, RDM6300):   EM410x-ID gegen ALLOWED_LF_IDS
+ *   - NFC  (13,56 MHz, PN532):   UID       gegen nfcList
+ *   - RFID (125 kHz, RDM6300):   EM410x-ID gegen lfList
+ *
+ * Die Allowlists werden ueber ein eigenes WLAN gepflegt: Das Terminal
+ * spannt den Access-Point AP_SSID (PSK AP_PSK) auf. Nach dem Verbinden
+ * oeffnet sich automatisch ein Captive-Portal, auf dem man NUR die
+ * erlaubten UIDs/IDs eingeben/loeschen kann. Gespeichert im Flash (NVS).
  *
  *   Treffer   -> LED gruen + Relais zieht an ("Tuer auf") + OK-Ton
  *   Kein Tr.  -> LED rot  + Deny-Ton
@@ -44,6 +49,10 @@
 #include <string.h>
 #include <Adafruit_PN532.h>
 #include <Adafruit_NeoPixel.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <Preferences.h>
 
 // ---------- Pins ----------
 #define PIN_SDA     25          // PN532 "TXD" = SDA
@@ -70,21 +79,67 @@
 #define LF_DEBUG 0                // 1 = rohe RDM6300-Bytes im Monitor (Diagnose)
 
 // ============================================================
-//  ERLAUBTE KARTEN  (nur lesen, nichts wird geschrieben)
-//  UID/ID als Grossbuchstaben-Hex OHNE Leerzeichen eintragen.
-//  Karte dranhalten, im seriellen Monitor die UID/ID ablesen,
-//  und hier eintragen. Mehrere je Typ moeglich (einfach ergaenzen).
+//  WLAN-ACCESS-POINT + CAPTIVE-PORTAL
+//  Das Terminal spannt ein eigenes WLAN auf. Wer sich verbindet,
+//  landet automatisch auf einer Seite, auf der NUR die erlaubten
+//  UIDs/IDs gepflegt werden koennen (13,56 MHz NFC und 125 kHz).
+//  Die Listen liegen persistent im Flash (Preferences/NVS).
 // ============================================================
-const char* ALLOWED_NFC_UIDS[] = {
-  "DEADBEEF",      // Platzhalter: eigene NFC-UID nur lokal eintragen
-  // weitere UIDs hier als "XXXXXXXX" ergaenzen
-};
-const char* ALLOWED_LF_IDS[] = {
-  "0000000000",    // Platzhalter: eigene 125-kHz-ID nur lokal eintragen
-  // weitere IDs hier als "XXXXXXXXXX" ergaenzen
-};
-const int NUM_NFC = sizeof(ALLOWED_NFC_UIDS) / sizeof(ALLOWED_NFC_UIDS[0]);
-const int NUM_LF  = sizeof(ALLOWED_LF_IDS)  / sizeof(ALLOWED_LF_IDS[0]);
+#define AP_SSID "IIP-Terminal"
+#define AP_PSK  "12345678"        // WPA2, mind. 8 Zeichen
+
+WebServer  server(80);
+DNSServer  dnsServer;
+Preferences prefs;
+
+// Allowlists als komma-separierte Grossbuchstaben-Hex-Strings.
+String nfcList;    // 13,56 MHz (PN532)
+String lfList;     // 125 kHz   (RDM6300 / EM410x)
+
+// Zuletzt gelesene Karte (fuer "Uebernehmen" im Portal).
+char lastNfc[21] = "-";
+char lastLf[11]  = "-";
+
+void loadLists() {
+  prefs.begin("acl", true);
+  nfcList = prefs.getString("nfc", "");
+  lfList  = prefs.getString("lf",  "");
+  prefs.end();
+}
+void saveLists() {
+  prefs.begin("acl", false);
+  prefs.putString("nfc", nfcList);
+  prefs.putString("lf",  lfList);
+  prefs.end();
+}
+
+bool listContains(const String& list, const char* code) {
+  int start = 0;
+  while (start < (int)list.length()) {
+    int c = list.indexOf(',', start);
+    String tok = (c < 0) ? list.substring(start) : list.substring(start, c);
+    if (tok == code) return true;
+    if (c < 0) break;
+    start = c + 1;
+  }
+  return false;
+}
+void addToList(String& list, const String& code) {
+  if (listContains(list, code.c_str())) return;
+  if (list.length()) list += ",";
+  list += code;
+}
+void delFromList(String& list, const String& code) {
+  String out; int start = 0;
+  while (start <= (int)list.length()) {
+    int c = list.indexOf(',', start);
+    String tok = (c < 0) ? list.substring(start) : list.substring(start, c);
+    if (tok.length() && tok != code) { if (out.length()) out += ","; out += tok; }
+    if (c < 0) break;
+    start = c + 1;
+  }
+  list = out;
+}
 
 // ---------- Objekte ----------
 Adafruit_PN532    nfc(PN532_IRQ, PN532_RESET);
@@ -113,8 +168,21 @@ void uidToHex(const uint8_t* uid, uint8_t len, char* out) {
   int p = 0; for (uint8_t i=0;i<len;i++) p += sprintf(&out[p], "%02X", uid[i]); out[p]='\0';
 }
 int  hexVal(uint8_t c) { if (c>='0'&&c<='9') return c-'0'; c|=0x20; if (c>='a'&&c<='f') return c-'a'+10; return -1; }
-bool nfcAllowed(const char* uid) { for (int i=0;i<NUM_NFC;i++) if (strcmp(uid,ALLOWED_NFC_UIDS[i])==0) return true; return false; }
-bool lfAllowed(const char* id)   { for (int i=0;i<NUM_LF; i++) if (strcmp(id, ALLOWED_LF_IDS[i]) ==0) return true; return false; }
+bool nfcAllowed(const char* uid) { return listContains(nfcList, uid); }
+bool lfAllowed(const char* id)   { return listContains(lfList,  id);  }
+
+// Hex normalisieren: Trennzeichen raus, Grossbuchstaben, nur 0-9/A-F zulassen.
+String normHex(const String& in) {
+  String o;
+  for (size_t i = 0; i < in.length(); i++) {
+    char ch = in[i];
+    if (ch == ' ' || ch == ':' || ch == '-') continue;
+    if (ch >= 'a' && ch <= 'f') ch -= 32;
+    if ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F')) o += ch;
+    else return "";                 // ungueltiges Zeichen
+  }
+  return o;
+}
 
 // RDM6300-Frame: 0x02 + 10 Hex (Daten) + 2 Hex (Pruefsumme) + 0x03
 bool readEM410x(char* out11) {
@@ -164,6 +232,109 @@ bool rdmLineHigh() {
   return h;
 }
 
+// ---------- Captive-Portal / Web ----------
+String renderList(const String& list, const char* type) {
+  String s; int start = 0; bool any = false;
+  while (start < (int)list.length()) {
+    int c = list.indexOf(',', start);
+    String tok = (c < 0) ? list.substring(start) : list.substring(start, c);
+    if (tok.length()) {
+      any = true;
+      s += "<li><code>" + tok + "</code>"
+           "<a class=del href=\"/del?type=" + type + "&code=" + tok + "\">x</a></li>";
+    }
+    if (c < 0) break;
+    start = c + 1;
+  }
+  if (!any) s = "<li class=empty>&mdash; keine &mdash;</li>";
+  return "<ul>" + s + "</ul>";
+}
+
+String section(const char* title, const char* sub, const char* type,
+               const String& list, const char* last) {
+  String s = "<section><h2>" + String(title) + "</h2><p class=sub>" + sub + "</p>";
+  s += renderList(list, type);
+  s += "<form action=/add method=get>"
+       "<input type=hidden name=type value=" + String(type) + ">"
+       "<input name=code placeholder=\"UID / ID in Hex\" autocapitalize=characters "
+       "autocomplete=off spellcheck=false>"
+       "<button type=submit>hinzufuegen</button></form>";
+  if (last && strcmp(last, "-") != 0) {
+    s += "<p class=last>Zuletzt gelesen: <code>" + String(last) + "</code> "
+         "<a class=add href=\"/add?type=" + String(type) + "&code=" + String(last) + "\">uebernehmen</a></p>";
+  }
+  s += "</section>";
+  return s;
+}
+
+void handleRoot() {
+  String html =
+    "<!doctype html><html lang=de><head><meta charset=utf-8>"
+    "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
+    "<title>HSLU IIP - Terminal</title><style>"
+    "*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;"
+    "background:#0b0f14;color:#e6edf3;padding:18px;max-width:560px;margin:auto}"
+    "h1{font-size:20px;margin:.2em 0}h2{font-size:16px;margin:.2em 0}"
+    ".sub{color:#8b949e;font-size:12px;margin:.1em 0 .6em}"
+    "section{background:#11161d;border:1px solid #222b36;border-radius:12px;padding:14px;margin:14px 0}"
+    "ul{list-style:none;padding:0;margin:0 0 10px}li{display:flex;justify-content:space-between;"
+    "align-items:center;padding:6px 8px;border-radius:8px;background:#0b0f14;margin:4px 0}"
+    "li.empty{color:#6e7681;justify-content:center;background:none}"
+    "code{font-family:ui-monospace,monospace;color:#58d6c8}"
+    "a.del{color:#f0776c;text-decoration:none;font-weight:700;padding:0 8px}"
+    "a.add{color:#3fb950;text-decoration:none;font-weight:600}"
+    "form{display:flex;gap:8px;margin-top:6px}input{flex:1;padding:10px;border-radius:8px;"
+    "border:1px solid #30363d;background:#0b0f14;color:#e6edf3;font-family:ui-monospace,monospace}"
+    "button{padding:10px 14px;border:0;border-radius:8px;background:#1f6feb;color:#fff;font-weight:600}"
+    ".last{font-size:13px;color:#8b949e;margin:8px 0 0}"
+    ".foot{color:#6e7681;font-size:12px;text-align:center;margin-top:16px}"
+    "</style></head><body>"
+    "<h1>HSLU IIP &ndash; Terminal</h1>"
+    "<p class=sub>Erlaubte Karten verwalten. Treffer &rarr; Tuer auf, LED gruen.</p>";
+  html += section("NFC &middot; 13,56 MHz", "UID als Hex (z.B. 8 oder 14 Zeichen)", "nfc", nfcList, lastNfc);
+  html += section("RFID &middot; 125 kHz", "EM410x-ID als Hex (10 Zeichen)", "lf", lfList, lastLf);
+  html += "<p class=foot>Nur eigene Karten verwenden.</p></body></html>";
+  server.send(200, "text/html", html);
+}
+
+void redirectHome() { server.sendHeader("Location", "/"); server.send(303, "text/plain", ""); }
+
+void handleAdd() {
+  String type = server.arg("type");
+  String code = normHex(server.arg("code"));
+  if ((type == "nfc" || type == "lf") && code.length() >= 4 && code.length() <= 20 && code.length() % 2 == 0) {
+    if (type == "nfc") addToList(nfcList, code); else addToList(lfList, code);
+    saveLists();
+    Serial.printf("Portal: %s-Karte erlaubt: %s\n", type.c_str(), code.c_str());
+  }
+  redirectHome();
+}
+
+void handleDel() {
+  String type = server.arg("type");
+  String code = server.arg("code"); code.toUpperCase();
+  if (type == "nfc") delFromList(nfcList, code); else if (type == "lf") delFromList(lfList, code);
+  saveLists();
+  Serial.printf("Portal: %s-Karte entfernt: %s\n", type.c_str(), code.c_str());
+  redirectHome();
+}
+
+// Jede unbekannte Anfrage auf die Portalseite umleiten -> OS zeigt den Splash.
+void handleCaptive() { server.sendHeader("Location", "http://192.168.4.1/"); server.send(302, "text/plain", ""); }
+
+void startPortal() {
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_SSID, AP_PSK);
+  IPAddress ip = WiFi.softAPIP();
+  dnsServer.start(53, "*", ip);          // alle DNS-Anfragen auf das Terminal
+  server.on("/", handleRoot);
+  server.on("/add", handleAdd);
+  server.on("/del", handleDel);
+  server.onNotFound(handleCaptive);
+  server.begin();
+  Serial.printf("WLAN-AP '%s' (PSK '%s') aktiv, Portal: http://%s/\n", AP_SSID, AP_PSK, ip.toString().c_str());
+}
+
 // ---------- Setup ----------
 void setup() {
   Serial.begin(115200); delay(300);
@@ -198,18 +369,25 @@ void setup() {
   Serial2.begin(9600, SERIAL_8N1, RDM_RX, -1);
   Serial.printf("RDM6300 UART: RX=GPIO%d, 9600 Baud\n", RDM_RX);
 
-  Serial.printf("Erlaubt: %d NFC-UID(s), %d LF-ID(s)\n", NUM_NFC, NUM_LF);
+  loadLists();
+  startPortal();
+  Serial.printf("Erlaubt: NFC=[%s]  LF=[%s]\n", nfcList.c_str(), lfList.c_str());
   Serial.println(F("Bereit. Karte ans Terminal halten..."));
   flushLF();
 }
 
 // ---------- Loop ----------
 void loop() {
+  // Captive-Portal bedienen (DNS + Webserver)
+  dnsServer.processNextRequest();
+  server.handleClient();
+
   // --- NFC (13,56 MHz) ---
   if (pn532Ok) {
     uint8_t uid[10], len=0;
     if (nfc.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, 100)) {
       char hex[21]; uidToHex(uid, len, hex);
+      strncpy(lastNfc, hex, sizeof(lastNfc)); lastNfc[sizeof(lastNfc)-1]=0;
       Serial.printf("NFC: %s", hex);
       if (nfcAllowed(hex)) grant("NFC", hex); else deny("NFC", hex);
       delay(300);                 // nicht sofort erneut dieselbe Karte
@@ -219,10 +397,11 @@ void loop() {
   // --- RFID (125 kHz) ---
   char id[11];
   if (readEM410x(id)) {
+    strncpy(lastLf, id, sizeof(lastLf)); lastLf[sizeof(lastLf)-1]=0;
     Serial.printf("LF : %s", id);
     if (lfAllowed(id)) grant("LF", id); else deny("LF", id);
     flushLF(); delay(300);
   }
 
-  delay(10);
+  delay(5);
 }
