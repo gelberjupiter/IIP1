@@ -379,8 +379,8 @@ def _find(pattern, text):
 
 
 def read_card():
-    show_wait("KARTE LESEN", "Karte dranhalten...", "HF wird gelesen")
-    out = pm3("hf 14a reader")
+    show_wait("KARTE LESEN", "Karte dranhalten...", "125 kHz (LF)")
+    out = pm3("lf search")
 
     if out == "__NO_CLIENT__":
         show_message("FEHLER", ["pm3 nicht gefunden", "Client installiert?"], ok=False)
@@ -389,16 +389,6 @@ def read_card():
         show_message("FEHLER", ["Zeitueberschreitung", "Proxmark verbunden?"], ok=False)
         return None
 
-    uid = _find(r"UID:\s*([0-9A-Fa-f ]+)", out)
-    if uid:
-        sak = _find(r"SAK:\s*([0-9A-Fa-f]+)", out)
-        atqa = _find(r"ATQA:\s*([0-9A-Fa-f ]+)", out)
-        set_led(LED_OK)
-        return {"freq": "HF", "type": "ISO14443A", "uid": uid.replace(" ", "").upper(),
-                "sak": sak or "", "atqa": (atqa or "").replace(" ", "")}
-
-    show_wait("KARTE LESEN", "Karte dranhalten...", "LF (125 kHz) wird gelesen")
-    out = pm3("lf search")
     em = _find(r"EM 410x ID\s*([0-9A-Fa-f]+)", out)
     if em:
         set_led(LED_OK)
@@ -420,10 +410,6 @@ def clone_card(card):
         show_wait("AUF KARTE SCHREIBEN", "T5577 dranhalten...", "Typ: EM410x")
         out = pm3(f"lf em 410x clone --id {card['uid']}")
         ok = "Done" in out or "written" in out.lower() or "Success" in out
-    elif t == "ISO14443A":
-        show_wait("AUF KARTE SCHREIBEN", "Magic Card dranhalten", "Typ: Gen1a (nur UID)")
-        out = pm3(f"hf mf csetuid --uid {card['uid']}")
-        ok = "Old UID" in out or "New UID" in out or "success" in out.lower()
     else:
         show_message("NICHT MOEGLICH", [f"Typ {t} kann nicht", "kopiert werden"], ok=False)
         return
@@ -449,7 +435,7 @@ def save_cards(cards):
 
 
 def _freq_text(card):
-    return "125 kHz" if card.get("freq") == "LF" else "13,56 MHz"
+    return "125 kHz"
 
 
 def _card_info(card):
@@ -612,31 +598,20 @@ def hex_input(title, maxlen, hint=""):
                 buf.append(e)
 
 
-# Manuell eingebbare Kartentypen: (Menuename, type, freq, Hex-Laenge, Hinweis)
-MANUAL_TYPES = [
-    ("EM410x (125 kHz)",   "EM410x",     "LF", 10, "5 Byte"),
-    ("MIFARE UID (13,56)", "ISO14443A",  "HF",  8, "4 Byte"),
-]
-
-
 def action_manual():
-    labels = [t[0] for t in MANUAL_TYPES] + ["Zurueck"]
-    sel = menu("ID EINGEBEN", labels, info_lines=[("", "Kartentyp waehlen", C_TEXT)])
-    if sel is None or sel == len(MANUAL_TYPES):
-        return
-    name, ctype, freq, hexlen, hint = MANUAL_TYPES[sel]
-    uid = hex_input(fit(name.split(" ")[0] + " ID", 4), hexlen, hint)
+    # Nur 125 kHz / EM410x: 10 Hex-Zeichen (5 Byte)
+    uid = hex_input("EM410x ID", 10, "5 Byte")
     if uid is None:
         return
-    if len(uid) != hexlen:
-        show_message("UNGUELTIG", [f"{hexlen} Hex-Zeichen noetig", f"({len(uid)} eingegeben)"],
+    if len(uid) != 10:
+        show_message("UNGUELTIG", ["10 Hex-Zeichen noetig", f"({len(uid)} eingegeben)"],
                      ok=False)
         return
-    card = {"freq": freq, "type": ctype, "uid": uid, "manual": True}
+    card = {"freq": "LF", "type": "EM410x", "uid": uid, "manual": True}
     while True:
         info = [("UID", uid, C_UID),
-                ("Typ", ctype, C_TEXT),
-                ("", _freq_text(card) + " (manuell)", C_GREY)]
+                ("Typ", "EM410x", C_TEXT),
+                ("", "125 kHz (manuell)", C_GREY)]
         choice = menu("ID EINGEGEBEN", ["Speichern", "Auf Karte schreiben", "Zurueck"],
                       title_color=C_OK, info_lines=info)
         if choice is None or choice == 2:

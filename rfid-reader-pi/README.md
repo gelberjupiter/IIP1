@@ -6,13 +6,13 @@ Ein Raspberry Pi 4B steuert einen Proxmark3 Easy über USB. Bedient wird er wie 
 
 ## Funktionen
 
-- **Karte lesen:** 125 kHz (LF) und 13,56 MHz (HF), danach speichern
-- **ID manuell eingeben:** UID/ID per Encoder als Hex eintippen (EM410x oder MIFARE-UID), dann speichern oder direkt auf eine Karte schreiben
+- **Karte lesen:** 125 kHz (LF, EM410x), danach speichern
+- **ID manuell eingeben:** EM410x-ID per Encoder als Hex eintippen, dann speichern oder direkt auf eine Karte schreiben
 - **Gespeicherte Karten:** anzeigen, kopieren, löschen (`~/pm3_cards.json`)
 - **Netzwerk:** WLAN auswählen, Passwort per Encoder eingeben, IP für SSH anzeigen
 - **Info**
 
-Kopieren funktioniert technisch nur bei bestimmten Kartentypen (LF EM410x → T5577, HF MIFARE-UID → Magic Card Gen1a). Nur eigene Karten verwenden.
+Kopieren funktioniert für LF EM410x auf eine T5577-Karte. Nur eigene Karten verwenden. (Nur 125 kHz – 13,56 MHz / HF ist bewusst nicht implementiert.)
 
 ## Verkabelung (Pin = physischer Pin am Header)
 
