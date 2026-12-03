@@ -590,23 +590,23 @@ void scrDelConfirm(BtnEv b) {
   if (b == B_CLICK) { deleteSlot(selSlot); showMsg("GELOESCHT", sel.name, "wurde geloescht", true, S_LIST); }
 }
 
-const char* MANUAL_TYPE_ITEMS[] = {"MIFARE (4 Byte UID)", "NTAG/UL (7 Byte UID)", "Zurueck"};
+const char* MANUAL_TYPE_ITEMS[] = {"MIFARE (4 Byte UID)", "Zurueck"};
 
 void scrManualType(BtnEv b) {
-  moveCursor(3);
+  moveCursor(2);
   if (dirty) {
     header("ID MANUELL EINGEBEN");
-    tft.setTextColor(C_GREY); tft.setTextSize(1);
+    tft.setTextColor(C_TEXT); tft.setTextSize(1);
     tft.setCursor(8, 22); tft.print("Kartentyp waehlen:");
-    drawMenu(MANUAL_TYPE_ITEMS, 3, 40, 3);
+    drawMenu(MANUAL_TYPE_ITEMS, 2, 40, 2);
     footer("Lang druecken = zurueck");
     dirty = false;
   }
   if (b == B_LONG) { go(S_MAIN); return; }
   if (b != B_CLICK) return;
-  if (cursor == 2) { go(S_MAIN); return; }
-  manualType   = (cursor == 0) ? T_CLASSIC : T_UL;
-  manualUidLen = (cursor == 0) ? 4 : 7;
+  if (cursor == 1) { go(S_MAIN); return; }
+  manualType   = T_CLASSIC;
+  manualUidLen = 4;
   textBuf[0] = 0; hexIdx = 0;
   go(S_MANUAL_EDIT);
 }
