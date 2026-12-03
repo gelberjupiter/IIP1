@@ -566,6 +566,92 @@ def text_input(title, maxlen=63):
             elif len(buf) < maxlen:
                 buf.append(e)
 
+HEXSET = "0123456789ABCDEF"
+
+
+def hex_input(title, maxlen, hint=""):
+    """Hex-Eingabe per Encoder (0-9, A-F). Gibt Grossbuchstaben-Hex zurueck."""
+    buf = []
+    entries = list(HEXSET) + ["DEL", "OK"]
+    n = len(entries)
+    idx = 0
+    drain_events()
+    while True:
+        cur = "".join(buf)
+        with canvas(device) as draw:
+            _clear(draw)
+            _header(draw, title)
+            draw.rectangle((4, 22, 155, 47), outline=C_GREY)
+            gfx_text(draw, 8, 26, cur[-24:] or "-", C_UID)
+            lbl = f"{len(cur)}/{maxlen} Hex" + (f"  {hint}" if hint else "")
+            gfx_text(draw, 8, 37, fit(lbl, 8), C_GREY)
+            for o in range(-3, 4):
+                i = (idx + o) % n
+                e = entries[i]
+                special = e in ("DEL", "OK")
+                if o == 0:
+                    x = 56 if special else 80 - 9
+                    gfx_text(draw, x, 60, e, C_UID, size=3)
+                else:
+                    x = 80 + o * 20 - 3
+                    s = "<" if e == "DEL" else "#" if e == "OK" else e
+                    gfx_text(draw, x, 68, s, C_GREY)
+            _footer(draw, "Klick=Zeichen Lang=Abbruch")
+        steps, btn = next_input()
+        idx = (idx + steps) % n
+        if btn == "long":
+            return None
+        if btn == "press":
+            e = entries[idx]
+            if e == "DEL":
+                if buf:
+                    buf.pop()
+            elif e == "OK":
+                return "".join(buf)
+            elif len(buf) < maxlen:
+                buf.append(e)
+
+
+# Manuell eingebbare Kartentypen: (Menuename, type, freq, Hex-Laenge, Hinweis)
+MANUAL_TYPES = [
+    ("EM410x (125 kHz)",   "EM410x",     "LF", 10, "5 Byte"),
+    ("MIFARE UID (13,56)", "ISO14443A",  "HF",  8, "4 Byte"),
+]
+
+
+def action_manual():
+    labels = [t[0] for t in MANUAL_TYPES] + ["Zurueck"]
+    sel = menu("ID EINGEBEN", labels, info_lines=[("", "Kartentyp waehlen", C_TEXT)])
+    if sel is None or sel == len(MANUAL_TYPES):
+        return
+    name, ctype, freq, hexlen, hint = MANUAL_TYPES[sel]
+    uid = hex_input(fit(name.split(" ")[0] + " ID", 4), hexlen, hint)
+    if uid is None:
+        return
+    if len(uid) != hexlen:
+        show_message("UNGUELTIG", [f"{hexlen} Hex-Zeichen noetig", f"({len(uid)} eingegeben)"],
+                     ok=False)
+        return
+    card = {"freq": freq, "type": ctype, "uid": uid, "manual": True}
+    while True:
+        info = [("UID", uid, C_UID),
+                ("Typ", ctype, C_TEXT),
+                ("", _freq_text(card) + " (manuell)", C_GREY)]
+        choice = menu("ID EINGEGEBEN", ["Speichern", "Auf Karte schreiben", "Zurueck"],
+                      title_color=C_OK, info_lines=info)
+        if choice is None or choice == 2:
+            set_led(LED_IDLE)
+            return
+        if choice == 0:
+            cards = load_cards()
+            card["name"] = f"Karte {len(cards) + 1:02d}"
+            card["time"] = time.strftime("%d.%m %H:%M")
+            cards.append(card)
+            save_cards(cards)
+            show_message("GESPEICHERT", ["Karte gespeichert", f'als "{card["name"]}"'], ok=True)
+        elif choice == 1:
+            clone_card(card)
+
 _ENV_C = dict(os.environ, LC_ALL="C", LANG="C")
 
 
@@ -677,7 +763,8 @@ def action_network():
         if choice == 0:
             action_wifi_connect()
 
-MAIN_ITEMS = ["Karte lesen", "Gespeicherte Karten", "Netzwerk / IP", "Info"]
+MAIN_ITEMS = ["Karte lesen", "ID manuell eingeben", "Gespeicherte Karten",
+              "Netzwerk / IP", "Info"]
 
 
 def _watch_for_update():
@@ -706,10 +793,12 @@ def main():
         if choice == 0:
             action_read()
         elif choice == 1:
-            action_saved()
+            action_manual()
         elif choice == 2:
-            action_network()
+            action_saved()
         elif choice == 3:
+            action_network()
+        elif choice == 4:
             action_info()
 
 if __name__ == "__main__":

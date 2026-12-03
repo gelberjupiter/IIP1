@@ -7,6 +7,7 @@ Ein Raspberry Pi 4B steuert einen Proxmark3 Easy über USB. Bedient wird er wie 
 ## Funktionen
 
 - **Karte lesen:** 125 kHz (LF) und 13,56 MHz (HF), danach speichern
+- **ID manuell eingeben:** UID/ID per Encoder als Hex eintippen (EM410x oder MIFARE-UID), dann speichern oder direkt auf eine Karte schreiben
 - **Gespeicherte Karten:** anzeigen, kopieren, löschen (`~/pm3_cards.json`)
 - **Netzwerk:** WLAN auswählen, Passwort per Encoder eingeben, IP für SSH anzeigen
 - **Info**
