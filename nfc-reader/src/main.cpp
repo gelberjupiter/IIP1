@@ -24,6 +24,7 @@
 #define TFT_RST  17
 #define TFT_BLK  4
 #define TFT_INIT INITR_BLACKTAB
+#define TFT_ROTATION 3          // Querformat, 180 Grad gedreht (vorher 1)
 
 #define NFC_RX    26
 #define NFC_TX    13
@@ -707,7 +708,7 @@ void setup() {
   pinMode(TFT_BLK, OUTPUT); digitalWrite(TFT_BLK, HIGH);
   SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, TFT_CS);
   tft.initR(TFT_INIT);
-  tft.setRotation(1);
+  tft.setRotation(TFT_ROTATION);
   C_HEAD = tft.color565(0, 70, 140);
   C_SEL  = tft.color565(0, 200, 220);
   C_GREY = tft.color565(120, 120, 120);

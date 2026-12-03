@@ -24,7 +24,7 @@ from gpiozero import Button, RotaryEncoder
 
 D_WIDTH, D_HEIGHT = 160, 128
 D_H_OFFSET, D_V_OFFSET = 0, 0
-D_ROTATE = 0
+D_ROTATE = 2          # 180 Grad gedreht (0 = normal)
 D_BGR = False
 
 TFT_DC  = 24
