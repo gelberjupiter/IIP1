@@ -71,6 +71,9 @@ CardRec cur;
 CardRec sel;
 int     selSlot = -1;
 
+const CardRec* wsrc = &sel;   // Karte, die geschrieben wird
+bool listForWrite = false;     // Liste wurde ueber "Karte schreiben" geoeffnet
+
 const char* typeName(uint8_t t) {
   switch (t) {
     case T_CLASSIC:   return "MIFARE Classic 1K";
@@ -405,22 +408,24 @@ int moveCursor(int n) {
   return d;
 }
 
-const char* MAIN_ITEMS[] = {"Karte lesen", "ID manuell eingeben", "Gespeicherte Karten", "Info"};
+const char* MAIN_ITEMS[] = {"Karte lesen", "Karte schreiben", "ID manuell eingeben", "Gespeicherte Karten", "Info"};
+const int   N_MAIN = 5;
 
 void scrMain(BtnEv b) {
-  moveCursor(4);
+  moveCursor(N_MAIN);
   if (dirty) {
     header("NFC READER");
-    drawMenu(MAIN_ITEMS, 4, 24, 6);
+    drawMenu(MAIN_ITEMS, N_MAIN, 24, 6);
     footer(nfcOk ? "Drehen + Klicken" : "PN532 nicht gefunden!");
     dirty = false;
   }
   if (b == B_CLICK) {
     switch (cursor) {
       case 0: go(S_READ_WAIT); break;
-      case 1: go(S_MANUAL_TYPE); break;
-      case 2: go(S_LIST); break;
-      case 3: go(S_INFO); break;
+      case 1: listForWrite = true;  go(S_LIST); break;
+      case 2: go(S_MANUAL_TYPE); break;
+      case 3: listForWrite = false; go(S_LIST); break;
+      case 4: go(S_INFO); break;
     }
   }
 }
@@ -450,7 +455,7 @@ void scrReadWait(BtnEv b) {
   go(S_READ_RESULT);
 }
 
-const char* RESULT_ITEMS[] = {"Speichern", "Inhalt ansehen", "Zurueck"};
+const char* RESULT_ITEMS[] = {"Speichern", "Auf Karte schreiben", "Inhalt ansehen", "Zurueck"};
 
 void drawCardInfo(const CardRec& r, int y) {
   char h[24]; uidHex(r.uid, r.uidLen, h, true);
@@ -467,12 +472,20 @@ void drawCardInfo(const CardRec& r, int y) {
   else              tft.print("Nur UID (Typ ohne Dump)");
 }
 
+Screen writeBack = S_CARD;
+
+void startWrite(const CardRec* src, Screen back) {
+  wsrc = src; writeBack = back;
+  if (src->type == T_CLASSIC || isNtagLike(src->type)) go(S_WRITE_WAIT);
+  else showMsg("NICHT MOEGLICH", "Fuer diesen Kartentyp", "gibt es keine Daten", false, back);
+}
+
 void scrReadResult(BtnEv b) {
-  moveCursor(3);
+  moveCursor(4);
   if (dirty) {
     header("KARTE GELESEN", C_OK);
     drawCardInfo(cur, 22);
-    drawMenu(RESULT_ITEMS, 3, 66, 3);
+    drawMenu(RESULT_ITEMS, 4, 62, 4);
     dirty = false;
   }
   if (b == B_LONG) { ledIdle(); go(S_MAIN); return; }
@@ -482,6 +495,8 @@ void scrReadResult(BtnEv b) {
     if (s >= 0) { char l[28]; snprintf(l, sizeof(l), "als \"%s\"", cur.name); showMsg("GESPEICHERT", "Karte gespeichert", l, true, S_MAIN); }
     else showMsg("FEHLER", s == -2 ? "Speicher voll (30)" : "Schreibfehler Flash", "", false, S_READ_RESULT);
   } else if (cursor == 1) {
+    startWrite(&cur, S_READ_RESULT);
+  } else if (cursor == 2) {
     dumpRec = &cur; dumpBack = S_READ_RESULT; dumpRow = 0; go(S_DUMP);
   } else { ledIdle(); go(S_MAIN); }
 }
@@ -507,7 +522,7 @@ void scrList(BtnEv b) {
   if (dirty && !built) { buildList(); built = true; }
   moveCursor(listCount + 1);
   if (dirty) {
-    header("GESPEICHERTE KARTEN");
+    header(listForWrite ? "WELCHE KARTE SCHREIBEN?" : "GESPEICHERTE KARTEN");
     if (listCount == 0) {
       tft.setTextColor(C_GREY); tft.setCursor(8, 50); tft.print("Noch keine Karten.");
       footer("Klick = zurueck");
@@ -521,8 +536,9 @@ void scrList(BtnEv b) {
   if (b == B_CLICK) {
     selSlot = listSlots[cursor - 1];
     built = false;
-    if (loadSlot(selSlot, sel)) go(S_CARD);
-    else showMsg("FEHLER", "Datei defekt", "", false, S_MAIN);
+    if (!loadSlot(selSlot, sel)) { showMsg("FEHLER", "Datei defekt", "", false, S_MAIN); return; }
+    if (listForWrite) startWrite(&sel, S_MAIN);
+    else go(S_CARD);
   }
 }
 
@@ -541,8 +557,7 @@ void scrCard(BtnEv b) {
   switch (cursor) {
     case 0: dumpRec = &sel; dumpBack = S_CARD; dumpRow = 0; go(S_DUMP); break;
     case 1:
-      if (sel.type == T_CLASSIC || isNtagLike(sel.type)) go(S_WRITE_WAIT);
-      else showMsg("NICHT MOEGLICH", "Fuer diesen Kartentyp", "gibt es keine Daten", false, S_CARD);
+      startWrite(&sel, S_CARD);
       break;
     case 2: go(S_DEL_CONFIRM); break;
     case 3: go(S_LIST); break;
@@ -575,11 +590,11 @@ void scrDump(BtnEv b) {
 
 void scrWriteWait(BtnEv b) {
   if (dirty) {
-    char l2[28]; snprintf(l2, sizeof(l2), "Typ: %s", typeName(sel.type));
+    char l2[28]; snprintf(l2, sizeof(l2), "Typ: %s", typeName(wsrc->type));
     drawWait("AUF KARTE SCHREIBEN", "Zielkarte dranhalten...", l2);
     dirty = false;
   }
-  if (b == B_LONG) { ledIdle(); go(S_CARD); return; }
+  if (b == B_LONG) { ledIdle(); go(writeBack); return; }
   uint8_t uid[7], n = 0;
   if (!detectCard(uid, &n, 100)) return;
 
@@ -588,24 +603,24 @@ void scrWriteWait(BtnEv b) {
   else if (sak == 0x00 && n == 7) dstType = ntagDetectType(uid, n);
 
   tft.setTextColor(ST77XX_YELLOW); tft.setCursor(8, 76); tft.print("Schreibe...");
-  int w = writeCard(sel, uid, n, dstType);
+  int w = writeCard(*wsrc, uid, n, dstType);
   char l1[28];
   if (w > 0) {
-    snprintf(l1, sizeof(l1), "%d %s geschrieben", w, sel.type == T_CLASSIC ? "Bloecke" : "Pages");
+    snprintf(l1, sizeof(l1), "%d %s geschrieben", w, wsrc->type == T_CLASSIC ? "Bloecke" : "Pages");
     const char* l2 = "Karte entfernen";
-    if (sel.type == T_CLASSIC) {
+    if (wsrc->type == T_CLASSIC) {
       // Pruefen, ob die Zielkarte jetzt die UID des Originals meldet
       uint8_t nu[7], nn = 0;
       delay(50);
-      bool same = detectCard(nu, &nn, 300) && nn == sel.uidLen && memcmp(nu, sel.uid, nn) == 0;
+      bool same = detectCard(nu, &nn, 300) && nn == wsrc->uidLen && memcmp(nu, wsrc->uid, nn) == 0;
       char h[24]; uidHex(nu, nn, h, false);
       Serial.printf("Zielkarte meldet UID %s -> %s\n", h, same ? "wie Original" : "abweichend");
       l2 = same ? "UID kopiert" : (uidCopied ? "UID-Pruefung fehlgeschl." : "UID nicht kopiert");
     }
-    showMsg("FERTIG", l1, l2, true, S_CARD);
-  } else if (w == -1) showMsg("FALSCHER TYP", "Ziel ist", typeName(dstType), false, S_CARD);
-  else if (w == -2)   showMsg("ZU KLEIN", "Zielkarte hat zu", "wenig Speicher", false, S_CARD);
-  else                showMsg("FEHLER", "Nichts geschrieben", "(Schluessel/Sperre?)", false, S_CARD);
+    showMsg("FERTIG", l1, l2, true, writeBack);
+  } else if (w == -1) showMsg("FALSCHER TYP", "Ziel ist", typeName(dstType), false, writeBack);
+  else if (w == -2)   showMsg("ZU KLEIN", "Zielkarte hat zu", "wenig Speicher", false, writeBack);
+  else                showMsg("FEHLER", "Nichts geschrieben", "(Schluessel/Sperre?)", false, writeBack);
 }
 
 const char* YESNO[] = {"Nein", "Ja, loeschen"};
