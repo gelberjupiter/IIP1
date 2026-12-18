@@ -268,18 +268,41 @@ int readCard(CardRec& r, const uint8_t* uid, uint8_t n) {
   return got;
 }
 
+// Herstellerblock (Block 0) fuer eine 4-Byte-UID: UID, BCC, SAK, ATQA, Herstellerdaten.
+// Stammt der Datensatz von einer gelesenen Karte, wird deren Block 0 uebernommen,
+// sonst (manuelle Eingabe) ein Standard-Block fuer MIFARE Classic 1K gebaut.
+bool buildBlock0(const CardRec& src, uint8_t* b0) {
+  if (src.uidLen != 4) return false;
+  if (src.okMask & 1) memcpy(b0, src.data, 16);
+  else { memset(b0, 0, 16); b0[5] = 0x08; b0[6] = 0x04; b0[7] = 0x00; }
+  memcpy(b0, src.uid, 4);
+  b0[4] = src.uid[0] ^ src.uid[1] ^ src.uid[2] ^ src.uid[3];   // BCC, muss stimmen
+  return true;
+}
+
+bool uidCopied = false;   // wurde die UID auf die Zielkarte geschrieben?
+
 int writeCard(const CardRec& src, const uint8_t* uid, uint8_t n, uint8_t dstType) {
   if (src.type == T_CLASSIC) {
     if (dstType != T_CLASSIC) return -1;
+    uidCopied = false;
     int w = 0;
     for (int s = 0; s < 16; s++) {
       if (!(src.okMask & (1 << s))) continue;
       if (!classicAuthSector(uid, n, s)) { reselect(uid, n); continue; }
       for (int b = 0; b < 3; b++) {
-        if (s == 0 && b == 0) continue;
+        if (s == 0 && b == 0) continue;            // Block 0 kommt am Schluss
         int blk = s * 4 + b;
         if (nfc.mifareclassic_WriteDataBlock(blk, (uint8_t*)&src.data[blk * 16])) w++;
       }
+    }
+    // UID zuletzt schreiben: Nur Magic-Karten (CUID / Gen2) erlauben das Ueberschreiben
+    // von Block 0. Normale Karten lehnen den Schreibbefehl ab, es passiert dann nichts.
+    uint8_t b0[16];
+    bool sameUid = (n == src.uidLen && memcmp(uid, src.uid, n) == 0);
+    if (!sameUid && buildBlock0(src, b0)) {
+      reselect(uid, n);
+      if (classicAuthSector(uid, n, 0) && nfc.mifareclassic_WriteDataBlock(0, b0)) { w++; uidCopied = true; }
     }
     return w;
   }
@@ -569,7 +592,17 @@ void scrWriteWait(BtnEv b) {
   char l1[28];
   if (w > 0) {
     snprintf(l1, sizeof(l1), "%d %s geschrieben", w, sel.type == T_CLASSIC ? "Bloecke" : "Pages");
-    showMsg("FERTIG", l1, "Karte entfernen", true, S_CARD);
+    const char* l2 = "Karte entfernen";
+    if (sel.type == T_CLASSIC) {
+      // Pruefen, ob die Zielkarte jetzt die UID des Originals meldet
+      uint8_t nu[7], nn = 0;
+      delay(50);
+      bool same = detectCard(nu, &nn, 300) && nn == sel.uidLen && memcmp(nu, sel.uid, nn) == 0;
+      char h[24]; uidHex(nu, nn, h, false);
+      Serial.printf("Zielkarte meldet UID %s -> %s\n", h, same ? "wie Original" : "abweichend");
+      l2 = same ? "UID kopiert" : (uidCopied ? "UID-Pruefung fehlgeschl." : "UID nicht kopiert");
+    }
+    showMsg("FERTIG", l1, l2, true, S_CARD);
   } else if (w == -1) showMsg("FALSCHER TYP", "Ziel ist", typeName(dstType), false, S_CARD);
   else if (w == -2)   showMsg("ZU KLEIN", "Zielkarte hat zu", "wenig Speicher", false, S_CARD);
   else                showMsg("FEHLER", "Nichts geschrieben", "(Schluessel/Sperre?)", false, S_CARD);
